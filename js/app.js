@@ -1293,9 +1293,6 @@
             <span class="btn btn-sm btn-yellow" style="cursor:default;">${sp.icon} ${escapeHtml(sp.title)}</span>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm ${state.showSpeakingPron ? "btn-sky" : ""}" data-action="toggle-speak-pron">
-              👁️ คำอ่าน: ${state.showSpeakingPron ? "แสดง" : "ซ่อน"}
-            </button>
             <span class="btn btn-sm" style="cursor:default;">คำที่ ${sp.currentIndex + 1}/${total}</span>
             <span class="btn btn-sm btn-mint" style="cursor:default;">✅ ผ่าน ${passedSoFar}</span>
           </div>
@@ -1311,15 +1308,17 @@
               ${window.MascotUI.renderMascotSVG(sp.mascotMood).replace('class="mascot-svg', 'style="width:76px;height:76px;" class="mascot-svg')}
             </div>
             <div style="min-width:210px;">
-              <div style="font-size:12.5px; font-weight:800; color:#475569;">ฝึกอ่านออกเสียงคำนี้ให้ตรงกับเจ้าของภาษา:</div>
+              <div style="font-size:12.5px; font-weight:800; color:#475569;">อ่านออกเสียงคำภาษาพม่านี้ด้วยตัวเอง:</div>
               <div class="burmese-word-big myanmar-text">${escapeHtml(cur.mm)}</div>
-              <div style="font-size:17px; font-weight:900; color:#0f172a; margin-top:2px;">
-                ความหมาย: ${escapeHtml(cur.th)}
-              </div>
               ${
-                state.showSpeakingPron
-                  ? `<div style="margin-top:7px;"><span class="pron-pill">🗣️ คำอ่าน: ${escapeHtml(cur.pron)}</span></div>`
-                  : `<div style="margin-top:7px; font-size:12px; font-weight:800; color:#64748b;">(ซ่อนคำอ่านอยู่ — กด "👁️ คำอ่าน" ด้านบนเพื่อดูได้)</div>`
+                sp.passedCurrent
+                  ? `
+                    <div style="font-size:16px; font-weight:900; color:#0f172a; margin-top:4px;">
+                      ความหมาย: ${escapeHtml(cur.th)}
+                    </div>
+                    <div style="margin-top:6px;"><span class="pron-pill">🗣️ คำอ่าน: ${escapeHtml(cur.pron)}</span></div>
+                  `
+                  : ""
               }
             </div>
           </div>
@@ -1370,7 +1369,7 @@
                 <div class="heard-live-box">
                   <div style="font-size:12px; font-weight:800; color:#991b1b;">🔴 กำลังฟังเสียงพูดของคุณ...</div>
                   <div id="speakingLiveHeard" class="myanmar-text" style="font-size:22px; font-weight:800; margin-top:4px; min-height:28px;">
-                    ${escapeHtml(sp.interimText || "พูดคำว่า " + cur.pron + " ...")}
+                    ${escapeHtml(sp.interimText || "กำลังฟัง... อ่านออกเสียงได้เลย")}
                   </div>
                 </div>
               `
