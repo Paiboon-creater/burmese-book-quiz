@@ -19,7 +19,7 @@
     welcomeAvatar: "🦉",
   };
 
-  const SPEAK_PASS_SCORE = 60;
+  const SPEAK_PASS_SCORE = 30;
 
   let timerHandle = null;
 
@@ -456,10 +456,10 @@
   }
 
   function getSpeakingRating(score) {
-    if (score >= 90) return { label: "🌟 เป๊ะเหมือนเจ้าของภาษา!", tone: "ok" };
-    if (score >= 75) return { label: "✨ ออกเสียงชัดเจนมาก!", tone: "ok" };
-    if (score >= SPEAK_PASS_SCORE) return { label: "✅ ผ่าน! ออกเสียงเข้าใจได้ชัดเจน", tone: "ok" };
-    return { label: "🔄 ยังไม่ค่อยตรง ลองฟังเจ้าของภาษาแล้วพูดใหม่อีกครั้งนะ", tone: "bad" };
+    if (score >= 85) return { label: "🌟 เป๊ะเหมือนเจ้าของภาษา!", tone: "ok" };
+    if (score >= 60) return { label: "✨ ออกเสียงชัดเจนมาก!", tone: "ok" };
+    if (score >= SPEAK_PASS_SCORE) return { label: "✅ ผ่าน! ออกเสียงใกล้เคียงแล้ว เก่งมาก!", tone: "ok" };
+    return { label: "🔄 ลองฟังเจ้าของภาษาแล้วพูดใหม่อีกครั้งนะ", tone: "bad" };
   }
 
   function toggleSpeakingMic() {

@@ -23,10 +23,26 @@
     return normalizeBurmese(str).replace(/[\u1037\u1038]/g, "");
   }
 
-  // Extract Myanmar base consonants (U+1000..U+1021) so different words sharing the same vowel
-  // (e.g. စား vs ကား) don't falsely score high
+  // Extract Myanmar base consonants (U+1000..U+1021)
   function extractConsonants(str) {
     return normalizeBurmese(str).replace(/[^\u1000-\u1021]/g, "");
+  }
+
+  // Group closely related Burmese consonant sounds (e.g. aspirated/unaspirated pairs)
+  // so learners speaking close Burmese sounds get fair credit
+  function phoneticGroupBurmese(str) {
+    return stripBurmeseTones(str)
+      .replace(/[ကခဂဃ]/g, "K")
+      .replace(/[စဆဇဈ]/g, "S")
+      .replace(/[တထဒဓဋဌဍဎ]/g, "T")
+      .replace(/[ပဖဗဘ]/g, "P")
+      .replace(/[နဏ]/g, "N")
+      .replace(/[ရယ]/g, "Y")
+      .replace(/[လဠ]/g, "L")
+      .replace(/[ာါ]/g, "A")
+      .replace(/[ိီ]/g, "I")
+      .replace(/[ုူ]/g, "U")
+      .replace(/[ေဲ]/g, "E");
   }
 
   function levenshtein(a, b) {
@@ -94,10 +110,18 @@
     const maxCons = Math.max(expCons.length, spkCons.length) || 1;
     const consSim = expCons && spkCons ? Math.max(0, 1 - levenshtein(expCons, spkCons) / maxCons) : levStrict;
 
-    // For short 1-syllable words (<= 5 code units), weight consonants heavily so စား vs ကား won't pass
+    const expPhon = phoneticGroupBurmese(expectedMm);
+    const spkPhon = phoneticGroupBurmese(spokenText);
+    const maxPhon = Math.max(expPhon.length, spkPhon.length) || 1;
+    const phonSim = expPhon && spkPhon ? Math.max(0, 1 - levenshtein(expPhon, spkPhon) / maxPhon) : 0;
+
+    // If phonetic group matches (e.g. စား vs ဆား or ကား vs ခါး), give encouraging score
+    if (expPhon && expPhon === spkPhon) return 82;
+
+    // For short 1-syllable words (<= 5 code units)
     if (exp.length <= 5) {
-      const charSim = Math.max(levStrict, levRelaxed * 0.92);
-      const shortBlend = consSim * 0.62 + charSim * 0.38;
+      const charSim = Math.max(levStrict, levRelaxed * 0.92, phonSim * 0.85);
+      const shortBlend = Math.max(consSim * 0.55 + charSim * 0.45, phonSim * 0.82);
       return Math.min(98, Math.round(shortBlend * 100));
     }
 
@@ -105,8 +129,8 @@
     const diceRelaxed = bigramDice(expNoTone, spkNoTone);
     const strictCombined = levStrict * 0.45 + diceStrict * 0.55;
     const relaxedCombined = (levRelaxed * 0.45 + diceRelaxed * 0.55) * 0.93;
-    const textSim = Math.max(strictCombined, relaxedCombined);
-    return Math.min(98, Math.round((consSim * 0.35 + textSim * 0.65) * 100));
+    const textSim = Math.max(strictCombined, relaxedCombined, phonSim * 0.85);
+    return Math.min(98, Math.round(Math.max(consSim * 0.3 + textSim * 0.7, phonSim * 0.82) * 100));
   }
 
   // Score against primary transcript + all ASR alternatives, returning best { score, bestText }
