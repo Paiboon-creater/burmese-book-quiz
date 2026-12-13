@@ -195,9 +195,13 @@ html, body {
 /* Nav Tabs */
 .nav-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-bottom: 16px;
+}
+
+@media (max-width: 580px) {
+  .nav-tabs { grid-template-columns: repeat(2, 1fr); }
 }
 
 .nav-tab {
@@ -220,6 +224,10 @@ html, body {
 .nav-tab.active {
   background: var(--yellow);
   transform: translateY(-2px);
+}
+
+.nav-tab.active-speaking {
+  background: var(--lavender);
 }
 
 /* 24 Chapter Cards Grid */
@@ -247,6 +255,7 @@ html, body {
 
 .chapter-card.passed { background: var(--mint-soft); }
 .chapter-card.current { background: #fef9c3; }
+.chapter-card.speaking-ready { background: var(--lavender-soft); }
 .chapter-card.locked { background: #e2e8f0; border-color: #64748b; box-shadow: 0 2px 0 #94a3b8; }
 
 .chapter-title { font-size: 15px; font-weight: 900; color: var(--ink); }
@@ -446,3 +455,113 @@ html, body {
 
 #confettiCanvas { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
 .hidden { display: none !important; }
+
+/* Speaking Game Styles */
+@keyframes micPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 5px 0 var(--border-comic), 0 0 0 0 rgba(244, 63, 94, 0.45); }
+  50% { transform: scale(1.015); box-shadow: 0 5px 0 var(--border-comic), 0 0 0 12px rgba(244, 63, 94, 0); }
+}
+
+.speaking-stage-box {
+  background: #ffffff;
+}
+
+.mic-panel {
+  background: #ffffff;
+  border: 2.5px solid var(--border-comic);
+  border-radius: 20px;
+  padding: 15px;
+  box-shadow: 0 5px 0 var(--border-comic);
+}
+
+.mic-big-btn {
+  width: 100%;
+  font-family: inherit;
+  font-size: 16.5px;
+  font-weight: 900;
+  color: var(--ink);
+  background: var(--mint);
+  border: 3px solid var(--border-comic);
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 5px 0 var(--border-comic);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+
+.mic-big-btn:hover { transform: translateY(-1px); }
+.mic-big-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--border-comic); }
+.mic-big-btn.listening {
+  background: var(--coral);
+  animation: micPulse 1.1s ease-in-out infinite;
+}
+.mic-big-btn.passed {
+  background: var(--lavender);
+}
+.mic-icon { font-size: 24px; line-height: 1; }
+
+.heard-live-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff1f2;
+  border: 2.5px dashed #e11d48;
+  text-align: center;
+}
+
+.score-result-box {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 3px solid var(--border-comic);
+  box-shadow: 0 4px 0 var(--border-comic);
+  animation: bouncePop 0.25s ease;
+}
+.score-result-box.ok { background: var(--mint-soft); }
+.score-result-box.bad { background: var(--coral-soft); }
+
+.score-pct-badge {
+  min-width: 78px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 2.5px solid var(--border-comic);
+  background: var(--yellow);
+  font-size: 22px;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 3px 0 var(--border-comic);
+}
+.score-pct-badge.great { background: #4ade80; }
+.score-pct-badge.ok { background: var(--yellow); }
+.score-pct-badge.low { background: var(--coral); }
+
+.accuracy-track {
+  width: 100%;
+  height: 14px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  border: 2px solid var(--border-comic);
+  overflow: hidden;
+  margin-top: 10px;
+}
+.accuracy-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #facc15;
+  transition: width 0.3s ease;
+}
+.accuracy-fill.great { background: #22c55e; }
+.accuracy-fill.ok { background: #4ade80; }
+.accuracy-fill.low { background: #fb7185; }
+
+.self-record-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #f8fafc;
+  border: 2px dashed #475569;
+}

@@ -13,6 +13,7 @@
   if (speechAudio) speechAudio.preload = "auto";
   const ttsCache = new Map();
   let isSpeaking = false;
+  let micActive = false;
   let seqToken = 0;
 
   try {
@@ -65,7 +66,7 @@
     if (!bgmEnabled || bgmTimer) return;
     if (!getCtx()) return;
     bgmTimer = setInterval(() => {
-      if (!bgmEnabled || document.hidden) return;
+      if (!bgmEnabled || document.hidden || micActive) return;
       if (audioCtx && audioCtx.state === "suspended") return;
       const idx = bgmStep % BGM_MELODY.length;
       const mel = BGM_MELODY[idx];
@@ -189,6 +190,7 @@
       return bgmEnabled;
     },
     ensureBgm() { if (bgmEnabled) { getCtx(); startBgm(); } },
+    setMicActive(active) { micActive = Boolean(active); },
     pop() {
       playTone(540, 0.08, "sine", 0.12, 0);
       playTone(720, 0.07, "sine", 0.1, 0.04);
