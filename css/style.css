@@ -200,8 +200,18 @@ html, body {
   margin-bottom: 16px;
 }
 
+.nav-tabs.nav-tabs-5 {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.nav-tabs.nav-tabs-5 .nav-tab {
+  flex: 1 1 130px;
+}
+
 @media (max-width: 580px) {
   .nav-tabs { grid-template-columns: repeat(2, 1fr); }
+  .nav-tabs.nav-tabs-5 .nav-tab { flex: 1 1 44%; }
 }
 
 .nav-tab {
@@ -230,6 +240,10 @@ html, body {
   background: var(--lavender);
 }
 
+.nav-tab.active-writing {
+  background: var(--pink);
+}
+
 /* 24 Chapter Cards Grid */
 .chapter-grid {
   display: grid;
@@ -256,6 +270,7 @@ html, body {
 .chapter-card.passed { background: var(--mint-soft); }
 .chapter-card.current { background: #fef9c3; }
 .chapter-card.speaking-ready { background: var(--lavender-soft); }
+.chapter-card.writing-ready { background: #fdf2f8; }
 .chapter-card.locked { background: #e2e8f0; border-color: #64748b; box-shadow: 0 2px 0 #94a3b8; }
 
 .chapter-title { font-size: 15px; font-weight: 900; color: var(--ink); }
@@ -564,4 +579,47 @@ html, body {
   border-radius: 16px;
   background: #f8fafc;
   border: 2px dashed #475569;
+}
+
+/* Dictation Handwriting Canvas Pad */
+.writing-pad-wrap {
+  width: 100%;
+  border-radius: 18px;
+  border: 3px solid var(--border-comic);
+  background: #fffef7;
+  box-shadow: inset 0 3px 8px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.writing-canvas {
+  display: block;
+  width: 100%;
+  height: 220px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.candidate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.candidate-chip {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+  background: #ffffff;
+  border: 2px solid var(--border-comic);
+  border-radius: 12px;
+  padding: 4px 12px;
+  box-shadow: 0 2px 0 var(--border-comic);
+  cursor: pointer;
+}
+
+.candidate-chip:hover {
+  background: var(--yellow);
 }

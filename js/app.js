@@ -9,12 +9,12 @@
   const AVATARS = ["🦉", "🐱", "🐼", "🐰", "🦊", "🐥", "🐸", "🐻"];
 
   const state = {
-    view: "auth", // "auth" | "welcome" | "home" | "study" | "quiz" | "result" | "speaking" | "speaking-result"
+    view: "auth", // "auth" | "welcome" | "home" | "study" | "quiz" | "result" | "speaking" | "speaking-result" | "writing" | "writing-result"
     isAuthenticated: false,
     authError: "",
     authChecking: false,
     showAuthPassword: false,
-    homeTab: "chapters", // "chapters" | "speaking" | "dictionary" | "mistakes"
+    homeTab: "chapters", // "chapters" | "speaking" | "writing" | "dictionary" | "mistakes"
     player: null,
     timerEnabled: true,
     showSpeakingPron: true,
@@ -24,6 +24,7 @@
     speakingSeqIdx: -1,
     quiz: null,
     speaking: null,
+    writing: null,
     welcomeAvatar: "🦉",
   };
 
@@ -125,6 +126,8 @@
             bestScores: p.bestScores && typeof p.bestScores === "object" ? p.bestScores : {},
             speakingPassedChapters: Array.isArray(p.speakingPassedChapters) ? p.speakingPassedChapters : [],
             speakingBestScores: p.speakingBestScores && typeof p.speakingBestScores === "object" ? p.speakingBestScores : {},
+            writingPassedChapters: Array.isArray(p.writingPassedChapters) ? p.writingPassedChapters : [],
+            writingBestScores: p.writingBestScores && typeof p.writingBestScores === "object" ? p.writingBestScores : {},
             mistakes: Array.isArray(p.mistakes) ? p.mistakes : [],
             totalCorrect: Number(p.totalCorrect) || 0,
             totalAnswered: Number(p.totalAnswered) || 0,
@@ -141,6 +144,8 @@
       bestScores: {},
       speakingPassedChapters: [],
       speakingBestScores: {},
+      writingPassedChapters: [],
+      writingBestScores: {},
       mistakes: [],
       totalCorrect: 0,
       totalAnswered: 0,
@@ -723,6 +728,188 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // ============================================================================
+  // ✍️ Dictation Writing Game Engine (24 Chapters — Touch Handwriting to Burmese)
+  // ============================================================================
+  function startWritingChapter(chapterNo) {
+    const ch = getChapters().find((c) => c.chapter === chapterNo);
+    if (!ch) return;
+    stopTimer();
+    stopSpeakingHelpers();
+    window.SoundFX.stopSpeech();
+    window.SoundFX.ensureBgm();
+    window.SoundFX.pop();
+    state.speakingSeqIdx = -1;
+    if (window.BurmeseHandwriting) window.BurmeseHandwriting.clear();
+
+    const words = ch.words.map((w) => ({
+      ...w,
+      chapter: ch.chapter,
+      chapterTitle: ch.title,
+    }));
+
+    state.writing = {
+      chapterNo: ch.chapter,
+      icon: ch.icon,
+      title: ch.title,
+      words,
+      currentIndex: 0,
+      inputMode: "canvas", // "canvas" | "keyboard"
+      typedValue: "",
+      strokeCount: 0,
+      showGhost: false,
+      checking: false,
+      candidates: [],
+      recognizedText: "",
+      lastScore: null,
+      passedCurrent: false,
+      errorMsg: "",
+      mascotMood: "happy",
+      log: [], // [{ no, word, recognized, status: "passed" | "skipped" }]
+    };
+
+    state.view = "writing";
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => {
+      if (state.view === "writing" && state.writing && state.writing.words[0]) {
+        window.SoundFX.speakBurmese(state.writing.words[0].mm, 0.95);
+      }
+    }, 350);
+  }
+
+  async function checkHandwritingNow() {
+    const wr = state.writing;
+    if (!wr || wr.checking || !window.BurmeseHandwriting) return;
+    const cur = wr.words[wr.currentIndex];
+    if (!cur) return;
+
+    wr.checking = true;
+    wr.errorMsg = "";
+    render();
+
+    const res = await window.BurmeseHandwriting.recognize();
+    if (!state.writing || state.view !== "writing") return;
+    state.writing.checking = false;
+
+    if (!res.ok) {
+      state.writing.errorMsg = res.error || "แปลงลายมือไม่สำเร็จ กรุณาลองเขียนใหม่อีกครั้ง";
+      window.SoundFX.wrong();
+      render();
+      return;
+    }
+
+    const evalRes = window.BurmeseHandwriting.evaluateWrittenAnswer(cur.mm, res.candidates);
+    state.writing.candidates = evalRes.candidates;
+    state.writing.recognizedText = evalRes.matchedText || res.best || "";
+    state.writing.lastScore = evalRes.score;
+
+    if (evalRes.exact) {
+      state.writing.passedCurrent = true;
+      state.writing.mascotMood = "cheer";
+      window.SoundFX.correct();
+    } else {
+      state.writing.mascotMood = "oops";
+      window.SoundFX.wrong();
+    }
+    render();
+  }
+
+  function checkTypedWriting(rawText) {
+    const wr = state.writing;
+    if (!wr || !window.BurmeseHandwriting) return;
+    const cur = wr.words[wr.currentIndex];
+    const clean = String(rawText || "").trim();
+    if (!clean) {
+      wr.errorMsg = "กรุณาพิมพ์คำภาษาพม่าก่อนกดตรวจครับ";
+      render();
+      return;
+    }
+    wr.typedValue = clean;
+    wr.errorMsg = "";
+    const evalRes = window.BurmeseHandwriting.evaluateWrittenAnswer(cur.mm, [clean]);
+    wr.candidates = [clean];
+    wr.recognizedText = clean;
+    wr.lastScore = evalRes.score;
+    if (evalRes.exact) {
+      wr.passedCurrent = true;
+      wr.mascotMood = "cheer";
+      window.SoundFX.correct();
+    } else {
+      wr.mascotMood = "oops";
+      window.SoundFX.wrong();
+    }
+    render();
+  }
+
+  function nextWritingWord(forcedStatus) {
+    const wr = state.writing;
+    if (!wr) return;
+    window.SoundFX.stopSpeech();
+    window.SoundFX.pop();
+    if (window.BurmeseHandwriting) window.BurmeseHandwriting.clear();
+
+    const cur = wr.words[wr.currentIndex];
+    const status = forcedStatus || (wr.passedCurrent ? "passed" : "skipped");
+    wr.log.push({
+      no: wr.currentIndex + 1,
+      word: cur,
+      recognized: wr.recognizedText || "",
+      status,
+    });
+
+    if (wr.currentIndex + 1 < wr.words.length) {
+      wr.currentIndex += 1;
+      wr.typedValue = "";
+      wr.strokeCount = 0;
+      wr.showGhost = false;
+      wr.checking = false;
+      wr.candidates = [];
+      wr.recognizedText = "";
+      wr.lastScore = null;
+      wr.passedCurrent = false;
+      wr.errorMsg = "";
+      wr.mascotMood = "happy";
+      render();
+      const nextWord = wr.words[wr.currentIndex];
+      setTimeout(() => {
+        if (state.view === "writing" && state.writing && nextWord) {
+          window.SoundFX.speakBurmese(nextWord.mm, 0.95);
+        }
+      }, 300);
+      return;
+    }
+
+    const total = wr.words.length;
+    const passedCount = wr.log.filter((it) => it.status === "passed").length;
+    const passMin = getPassThreshold(total);
+    const chapterPassed = passedCount >= passMin;
+
+    const p = { ...state.player };
+    const prevRec = (p.writingBestScores || {})[wr.chapterNo] || { passed: 0, total };
+    p.writingBestScores = {
+      ...(p.writingBestScores || {}),
+      [wr.chapterNo]: passedCount > prevRec.passed ? { passed: passedCount, total } : prevRec,
+    };
+    if (chapterPassed) {
+      const set = new Set(p.writingPassedChapters || []);
+      set.add(wr.chapterNo);
+      p.writingPassedChapters = Array.from(set).sort((a, b) => a - b);
+      wr.mascotMood = "party";
+      window.SoundFX.fanfare();
+      setTimeout(() => window.MascotUI.launchConfetti(), 110);
+    } else {
+      wr.mascotMood = "oops";
+      window.SoundFX.tryAgain();
+    }
+    savePlayer(p);
+
+    wr.summary = { passedCount, total, chapterPassed };
+    state.view = "writing-result";
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function renderTopBar() {
     const p = state.player;
     const sfxOn = window.SoundFX.isEnabled();
@@ -733,7 +920,7 @@
           <div class="brand-badge">🦉</div>
           <div>
             <div class="brand-title">คำศัพท์พม่า 24 บท!</div>
-            <div class="brand-sub">ทายคำศัพท์ + ฝึกออกเสียง 291 คำ • เสียงพม่าแท้</div>
+            <div class="brand-sub">ทายศัพท์ • ฝึกออกเสียง • เขียนตามคำบอก (291 คำ)</div>
           </div>
         </button>
 
@@ -957,6 +1144,56 @@
             .join("")}
         </div>
       `;
+    } else if (state.homeTab === "writing") {
+      const wrPassedCount = (p.writingPassedChapters || []).length;
+      tabBody = `
+        <div class="card card-mint" style="margin-bottom:14px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div>
+              <h2 style="margin:0 0 4px; font-size:18px; font-weight:900;">✍️ เกมเขียนตามคำบอกภาษาพม่า 24 บท (291 คำ)</h2>
+              <p style="margin:0; font-size:13px; font-weight:700; color:#334155;">
+                ฟังเสียงพม่า + ดูความหมาย แล้วใช้นิ้วเขียนตัวอักษรพม่าบนจอมือถือ ระบบจะแปลงลายมือเป็นตัวพิมพ์และตรวจคำตอบให้อัตโนมัติ!
+              </p>
+            </div>
+            <span class="btn btn-sm btn-yellow" style="cursor:default;">✍️ ผ่านแล้ว ${wrPassedCount}/${chapters.length} บท</span>
+          </div>
+        </div>
+
+        <div class="chapter-grid">
+          ${chapters
+            .map((ch) => {
+              const isWrPassed = (p.writingPassedChapters || []).includes(ch.chapter);
+              const bestObj = (p.writingBestScores || {})[ch.chapter];
+              const total = ch.words.length;
+              const cls = isWrPassed ? "passed" : "writing-ready";
+              const statusTxt = bestObj
+                ? bestObj.passed >= total
+                  ? `⭐ เขียนถูกครบ ${total}/${total}`
+                  : isWrPassed
+                  ? `✅ ผ่านแล้ว ${bestObj.passed}/${total}`
+                  : `✍️ สูงสุด ${bestObj.passed}/${total}`
+                : "✍️ พร้อมฝึกเขียนตามคำบอก";
+
+              return `
+                <div class="chapter-card ${cls}">
+                  <div>
+                    <div class="chapter-title">${ch.icon} ${escapeHtml(ch.title)}</div>
+                    <div class="chapter-meta">${total} คำ • ${statusTxt}</div>
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-sky" style="flex:1;" data-action="open-study" data-chapter="${ch.chapter}">
+                      📖 ดูตัวเขียน
+                    </button>
+                    <button type="button" class="btn btn-sm ${isWrPassed ? "btn-mint" : "btn-pink"}" style="flex:1.3;" data-action="start-writing" data-chapter="${ch.chapter}">
+                      ✍️ เขียนตามคำบอก
+                    </button>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
     } else if (state.homeTab === "dictionary") {
       const q = state.dictSearch.trim().toLowerCase();
       const filtered = allWords.filter((w) => {
@@ -1078,7 +1315,10 @@
                 🎮 ทายศัพท์บทที่ ${currentChNo}
               </button>
               <button type="button" class="btn btn-lavender" data-action="start-speaking" data-chapter="${currentChNo}">
-                🎙️ ฝึกออกเสียงบทที่ ${currentChNo}
+                🎙️ ฝึกออกเสียง
+              </button>
+              <button type="button" class="btn btn-pink" data-action="start-writing" data-chapter="${currentChNo}">
+                ✍️ เขียนตามคำบอก
               </button>
               <button type="button" class="btn btn-sky" data-action="open-study" data-chapter="${currentChNo}">
                 📖 ท่องศัพท์ก่อน
@@ -1107,12 +1347,15 @@
         </div>
       </section>
 
-      <div class="nav-tabs">
+      <div class="nav-tabs nav-tabs-5">
         <button type="button" class="nav-tab ${state.homeTab === "chapters" ? "active" : ""}" data-action="set-tab" data-tab="chapters">
-          🎮 ทายศัพท์ 24 บท
+          🎮 ทายศัพท์
         </button>
         <button type="button" class="nav-tab ${state.homeTab === "speaking" ? "active active-speaking" : ""}" data-action="set-tab" data-tab="speaking">
-          🎙️ ฝึกออกเสียง 24 บท
+          🎙️ ฝึกออกเสียง
+        </button>
+        <button type="button" class="nav-tab ${state.homeTab === "writing" ? "active active-writing" : ""}" data-action="set-tab" data-tab="writing">
+          ✍️ เขียนตามคำบอก
         </button>
         <button type="button" class="nav-tab ${state.homeTab === "dictionary" ? "active" : ""}" data-action="set-tab" data-tab="dictionary">
           📖 คลัง 291 คำ
@@ -1138,7 +1381,8 @@
             <button type="button" class="btn btn-sm ${isReadingAll ? "btn-coral" : "btn-yellow"}" data-action="${isReadingAll ? "stop-seq" : "speak-study-all"}">
               ${isReadingAll ? "⏹️ หยุดอ่าน" : `🔊 อ่านออกเสียงทั้งบท (${ch.words.length} คำ)`}
             </button>
-            <button type="button" class="btn btn-sm btn-lavender" data-action="start-speaking" data-chapter="${ch.chapter}">🎙️ ฝึกออกเสียงบทนี้</button>
+            <button type="button" class="btn btn-sm btn-lavender" data-action="start-speaking" data-chapter="${ch.chapter}">🎙️ ฝึกออกเสียง</button>
+            <button type="button" class="btn btn-sm btn-pink" data-action="start-writing" data-chapter="${ch.chapter}">✍️ เขียนตามคำบอก</button>
             <button type="button" class="btn btn-sm btn-mint" data-action="start-quiz" data-chapter="${ch.chapter}">🎮 ทายศัพท์บทนี้</button>
           </div>
         </div>
@@ -1717,6 +1961,293 @@
     `;
   }
 
+  function renderWriting() {
+    const wr = state.writing;
+    const total = wr.words.length;
+    const cur = wr.words[wr.currentIndex];
+    const progressPct = Math.round(((wr.currentIndex + (wr.passedCurrent ? 1 : 0)) / total) * 100);
+    const passedSoFar = wr.log.filter((it) => it.status === "passed").length + (wr.passedCurrent ? 1 : 0);
+    const hasResult = typeof wr.lastScore === "number";
+
+    return `
+      <div class="card card-pink">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" data-action="go-writing-home">← แท็บเขียนตามคำบอก</button>
+            <span class="btn btn-sm btn-yellow" style="cursor:default;">${wr.icon} ${escapeHtml(wr.title)}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="btn btn-sm" style="cursor:default;">คำที่ ${wr.currentIndex + 1}/${total}</span>
+            <span class="btn btn-sm btn-mint" style="cursor:default;">✅ ถูก ${passedSoFar}</span>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${progressPct}%;"></div>
+        </div>
+
+        <div class="question-box speaking-stage-box">
+          <div style="display:flex; align-items:center; justify-content:center; gap:14px; flex-wrap:wrap;">
+            <div style="width:70px; height:70px; flex-shrink:0;">
+              ${window.MascotUI.renderMascotSVG(wr.mascotMood).replace('class="mascot-svg', 'style="width:70px;height:70px;" class="mascot-svg')}
+            </div>
+            <div style="min-width:200px;">
+              <div style="font-size:12.5px; font-weight:800; color:#475569;">ฟังเสียงแล้วเขียนตัวอักษรพม่าให้ถูกต้อง:</div>
+              <div style="font-size:clamp(22px, 5.5vw, 30px); font-weight:900; color:#0f172a; margin:4px 0;">
+                ${escapeHtml(cur.th)}
+              </div>
+              ${
+                wr.passedCurrent
+                  ? `
+                    <div class="myanmar-text" style="font-size:32px; font-weight:800; color:#065f46; margin-top:4px;">
+                      ${escapeHtml(cur.mm)}
+                    </div>
+                    <div style="margin-top:4px;"><span class="pron-pill">🗣️ คำอ่าน: ${escapeHtml(cur.pron)}</span></div>
+                  `
+                  : wr.showGhost
+                  ? `<div style="font-size:12px; font-weight:800; color:#1e40af; margin-top:4px;">👻 เปิดเส้นประช่วยคัดในกระดานอยู่ • คำอ่าน: ${escapeHtml(cur.pron)}</div>`
+                  : `<div style="font-size:12px; font-weight:800; color:#64748b; margin-top:2px;">(กดฟังเสียงแล้วเขียนอักษรพม่าลงบนกระดานด้านล่าง)</div>`
+              }
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:12px;">
+            <button type="button" class="btn btn-sm btn-sky" data-action="speak-word" data-mm="${escapeHtml(cur.mm)}" data-rate="1">
+              🔊 ฟังคำบอก (ปกติ)
+            </button>
+            <button type="button" class="btn btn-sm btn-yellow" data-action="speak-word" data-mm="${escapeHtml(cur.mm)}" data-rate="0.72">
+              🐢 ฟังช้าๆ ชัดๆ
+            </button>
+            <button type="button" class="btn btn-sm ${wr.showGhost ? "btn-lavender" : ""}" data-action="writing-toggle-ghost">
+              👻 ${wr.showGhost ? "ซ่อนเส้นประ" : "เส้นประช่วยคัด"}
+            </button>
+            <button type="button" class="btn btn-sm" data-action="writing-toggle-input">
+              ${wr.inputMode === "canvas" ? "⌨️ พิมพ์คีย์บอร์ด" : "✍️ กลับกระดานเขียน"}
+            </button>
+          </div>
+        </div>
+
+        <div class="mic-panel">
+          ${
+            wr.inputMode === "canvas"
+              ? `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+                  <span style="font-size:12.5px; font-weight:900; color:#334155;">✍️ ใช้นิ้วหรือปากกาเขียนตัวอักษรพม่าในกรอบนี้:</span>
+                  <span id="writingStrokeBadge" style="font-size:11.5px; font-weight:800; color:#475569;">${wr.strokeCount > 0 ? `วาดแล้ว ${wr.strokeCount} เส้น` : "กระดานว่าง"}</span>
+                </div>
+                <div class="writing-pad-wrap">
+                  <canvas id="handwritingCanvas" class="writing-canvas"></canvas>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                  <button type="button" class="btn btn-sm" data-action="writing-undo" ${wr.checking ? "disabled" : ""}>
+                    ↩️ ย้อนเส้น
+                  </button>
+                  <button type="button" class="btn btn-sm btn-coral" data-action="writing-clear" ${wr.checking ? "disabled" : ""}>
+                    🧹 ล้างกระดาน
+                  </button>
+                  <button type="button" class="btn btn-mint" style="flex:1; min-width:190px;" data-action="writing-check" ${wr.checking ? "disabled" : ""}>
+                    ${wr.checking ? "⏳ กำลังแปลงลายมือเป็นอักษรพม่า..." : "🔍 แปลงลายมือและตรวจคำตอบ"}
+                  </button>
+                </div>
+              `
+              : `
+                <form id="writingTypedForm" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <input
+                    id="writingTypedInput"
+                    class="input-field myanmar-text"
+                    style="flex:1; min-width:190px; font-size:24px; font-weight:800; text-align:center;"
+                    type="text"
+                    value="${escapeHtml(wr.typedValue)}"
+                    placeholder="พิมพ์อักษรพม่า หรือใช้คีย์บอร์ดลายมือ Gboard..."
+                    autocomplete="off"
+                  />
+                  <button type="submit" class="btn btn-mint">🔍 ตรวจคำตอบ</button>
+                </form>
+              `
+          }
+
+          ${
+            wr.errorMsg
+              ? `<div class="feedback-banner bad" style="margin-top:10px;"><div style="font-size:13px; font-weight:800;">⚠️ ${escapeHtml(wr.errorMsg)}</div></div>`
+              : ""
+          }
+
+          ${
+            hasResult
+              ? `
+                <div class="score-result-box ${wr.passedCurrent ? "ok" : "bad"}">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                    <div>
+                      <div style="font-size:12px; font-weight:800; color:#334155;">ตัวพิมพ์พม่าที่ระบบแปลงจากลายมือได้:</div>
+                      <div class="myanmar-text" style="font-size:28px; font-weight:800; color:#0f172a;">
+                        ${escapeHtml(wr.recognizedText || "-")}
+                      </div>
+                    </div>
+                    <div class="score-pct-badge ${wr.passedCurrent ? "great" : "low"}">
+                      ${wr.passedCurrent ? "✅ ถูก!" : `${wr.lastScore}%`}
+                    </div>
+                  </div>
+
+                  ${
+                    wr.candidates && wr.candidates.length > 1
+                      ? `
+                        <div style="margin-top:8px;">
+                          <div style="font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">
+                            ตัวเลือกอักษรพม่าที่ระบบอ่านได้ใกล้เคียง (แตะเพื่อเลือกตรวจได้):
+                          </div>
+                          <div class="candidate-chips">
+                            ${wr.candidates
+                              .map(
+                                (cand) => `
+                                <button type="button" class="candidate-chip myanmar-text" data-action="writing-pick-candidate" data-cand="${escapeHtml(cand)}">
+                                  ${escapeHtml(cand)}
+                                </button>
+                              `
+                              )
+                              .join("")}
+                          </div>
+                        </div>
+                      `
+                      : ""
+                  }
+
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                    <div style="font-size:14px; font-weight:900;">
+                      ${
+                        wr.passedCurrent
+                          ? `🎉 เยี่ยมมาก! เขียนคำว่า "${escapeHtml(cur.mm)}" ได้ถูกต้องเป๊ะ!`
+                          : "🔄 ยังไม่ตรงกับคำเฉลย ลองล้างกระดานเขียนใหม่ หรือกด '👻 เส้นประช่วยคัด' เพื่อฝึกเขียนตามได้นะ"
+                      }
+                    </div>
+                    ${
+                      wr.passedCurrent
+                        ? `<button type="button" class="btn btn-yellow" data-action="writing-next">
+                            ${wr.currentIndex + 1 < total ? "คำต่อไป ➜" : "ดูผลสรุปการเขียน 🎉"}
+                          </button>`
+                        : `<button type="button" class="btn btn-sm btn-lavender" data-action="writing-toggle-ghost">
+                            👁️ ${wr.showGhost ? "ซ่อนเส้นประ" : "เปิดเส้นประช่วยคัด"}
+                          </button>`
+                    }
+                  </div>
+                </div>
+              `
+              : ""
+          }
+
+          <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:10px;">
+            ${
+              !wr.passedCurrent
+                ? `<button type="button" class="btn btn-sm" data-action="writing-skip">ข้ามคำนี้ (ดูเฉลย) ⏭️</button>`
+                : `<button type="button" class="btn btn-sm btn-mint" data-action="writing-next">
+                    ${wr.currentIndex + 1 < total ? "ไปคำต่อไป ➜" : "สรุปผลบทนี้ 🎉"}
+                  </button>`
+            }
+          </div>
+        </div>
+
+        ${
+          wr.log.length > 0
+            ? `
+              <div style="margin-top:14px; padding:12px; border-radius:16px; background:#ffffff; border:2px solid #1e293b;">
+                <div style="font-size:13px; font-weight:900; margin-bottom:8px;">✍️ คำที่เขียนตามคำบอกไปแล้ว (${wr.log.length}/${total}):</div>
+                <div style="max-height:220px; overflow-y:auto;">
+                  ${wr.log
+                    .slice()
+                    .reverse()
+                    .map((it) => {
+                      const ok = it.status === "passed";
+                      return `
+                        <div class="word-row ${ok ? "recap-ok" : "recap-bad"}">
+                          <div style="display:flex; align-items:center; gap:8px;">
+                            <span class="num-pill">#${it.no}</span>
+                            <button type="button" class="btn btn-sm btn-sky" data-action="speak-word" data-mm="${escapeHtml(it.word.mm)}" data-rate="1">🔊</button>
+                            <div>
+                              <div class="myanmar-text" style="font-size:19px; font-weight:800;">${escapeHtml(it.word.mm)}</div>
+                              <div style="font-size:12px; font-weight:800; color:#1e40af;">🗣️ ${escapeHtml(it.word.pron)} • ${escapeHtml(it.word.th)}</div>
+                            </div>
+                          </div>
+                          <div style="text-align:right;">
+                            <div style="font-size:12.5px; font-weight:900;">${ok ? "✅ เขียนถูก" : "⏭️ ข้าม"}</div>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>
+              </div>
+            `
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function renderWritingResult() {
+    const wr = state.writing;
+    const sum = wr.summary || { passedCount: 0, total: wr.words.length, chapterPassed: false };
+    const totalChapters = getChapters().length;
+    const isReadingAll = state.speakingSeqIdx >= 0;
+
+    const title =
+      sum.passedCount === sum.total
+        ? `🌟 เขียนถูกครบทั้ง ${sum.total}/${sum.total} คำ! สุดยอดมาก!`
+        : sum.chapterPassed
+        ? `🎉 ผ่านเขียนตามคำบอกบทที่ ${wr.chapterNo} แล้ว! (${sum.passedCount}/${sum.total})`
+        : `💪 ฝึกคัดอีกนิดนะ! เขียนถูก ${sum.passedCount}/${sum.total} คำ`;
+
+    return `
+      <div class="card ${sum.chapterPassed ? "card-mint" : "card-pink"}" style="text-align:center;">
+        <div>${window.MascotUI.renderMascotSVG(wr.mascotMood)}</div>
+        <h2 style="margin:6px 0 4px; font-size:21px; font-weight:900;">${title}</h2>
+        <div style="font-size:44px; font-weight:900; margin:4px 0;">${sum.passedCount} / ${sum.total}</div>
+
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin:12px 0 18px;">
+          ${
+            wr.chapterNo < totalChapters
+              ? `<button type="button" class="btn btn-lg btn-mint" data-action="start-writing" data-chapter="${wr.chapterNo + 1}">🚀 เขียนบทที่ ${wr.chapterNo + 1} ต่อ!</button>`
+              : ""
+          }
+          <button type="button" class="btn btn-lg btn-pink" data-action="start-writing" data-chapter="${wr.chapterNo}">
+            🔄 เขียนตามคำบอกบทนี้ใหม่
+          </button>
+          <button type="button" class="btn btn-lg btn-lavender" data-action="start-speaking" data-chapter="${wr.chapterNo}">
+            🎙️ ลองฝึกออกเสียงบทนี้
+          </button>
+          <button type="button" class="btn btn-lg btn-sky" data-action="go-writing-home">🗺️ กลับแท็บเขียนตามคำบอก</button>
+        </div>
+
+        <div style="text-align:left; border-top:2px dashed #94a3b8; padding-top:14px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <strong style="font-size:15px;">✍️ สรุปคำศัพท์เขียนตามคำบอกครบทั้ง ${wr.log.length} คำ:</strong>
+            <button type="button" class="btn btn-sm ${isReadingAll ? "btn-coral" : "btn-sky"}" data-action="${isReadingAll ? "stop-seq" : "speak-writing-result-all"}">
+              ${isReadingAll ? "⏹️ หยุดอ่าน" : `🔊 ฟังเสียงพม่าครบ ${wr.log.length} คำ`}
+            </button>
+          </div>
+          ${wr.log
+            .map((it, idx) => {
+              const ok = it.status === "passed";
+              return `
+                <div class="word-row ${ok ? "recap-ok" : "recap-bad"} ${state.speakingSeqIdx === idx ? "speaking-now" : ""}">
+                  <div style="display:flex; align-items:center; gap:9px;">
+                    <span class="num-pill">${it.no}</span>
+                    <button type="button" class="btn btn-sm btn-sky" data-action="speak-word" data-mm="${escapeHtml(it.word.mm)}" data-rate="1">🔊</button>
+                    <div>
+                      <div class="myanmar-text" style="font-size:21px; font-weight:800;">${escapeHtml(it.word.mm)}</div>
+                      <div style="font-size:12.5px; font-weight:800; color:#1e40af;">🗣️ ${escapeHtml(it.word.pron)} • ${escapeHtml(it.word.th)}</div>
+                    </div>
+                  </div>
+                  <div style="text-align:right;">
+                    <div style="font-size:12px; font-weight:900;">${ok ? "✅ เขียนถูก" : "⏭️ ข้าม"}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     const root = document.getElementById("app");
     if (!root) return;
@@ -1728,9 +2259,25 @@
     else if (state.view === "result" && state.quiz) body = renderResult();
     else if (state.view === "speaking" && state.speaking) body = renderSpeaking();
     else if (state.view === "speaking-result" && state.speaking) body = renderSpeakingResult();
+    else if (state.view === "writing" && state.writing) body = renderWriting();
+    else if (state.view === "writing-result" && state.writing) body = renderWritingResult();
     else body = renderHome();
 
     root.innerHTML = renderTopBar() + body;
+
+    // Mount mobile handwriting canvas preserving current strokes across UI re-renders
+    if (state.view === "writing" && state.writing && state.writing.inputMode === "canvas" && window.BurmeseHandwriting) {
+      const curWord = state.writing.words[state.writing.currentIndex];
+      window.BurmeseHandwriting.mount("handwritingCanvas", {
+        preserveStrokes: true,
+        ghostWord: state.writing.showGhost && curWord ? curWord.mm : "",
+        onStrokesChange(cnt) {
+          if (state.writing) state.writing.strokeCount = cnt;
+          const badge = document.getElementById("writingStrokeBadge");
+          if (badge) badge.textContent = cnt > 0 ? `วาดแล้ว ${cnt} เส้น` : "กระดานว่าง";
+        },
+      });
+    }
 
     const searchInp = document.getElementById("dictSearchInput");
     if (searchInp) {
@@ -1786,6 +2333,13 @@
           nextInp.focus();
         }
       }
+      return;
+    }
+
+    if (e.target && e.target.id === "writingTypedForm") {
+      e.preventDefault();
+      const inp = document.getElementById("writingTypedInput");
+      checkTypedWriting(inp ? inp.value : "");
       return;
     }
 
@@ -1851,6 +2405,7 @@
       state.speakingSeqIdx = -1;
       state.quiz = null;
       state.speaking = null;
+      state.writing = null;
       window.SoundFX.pop();
       state.view = state.player.hasNamed ? "home" : "welcome";
       render();
@@ -1861,7 +2416,20 @@
       state.speakingSeqIdx = -1;
       state.quiz = null;
       state.speaking = null;
+      state.writing = null;
       state.homeTab = "speaking";
+      window.SoundFX.pop();
+      state.view = state.player.hasNamed ? "home" : "welcome";
+      render();
+    } else if (action === "go-writing-home") {
+      stopTimer();
+      stopSpeakingHelpers();
+      window.SoundFX.stopSpeech();
+      state.speakingSeqIdx = -1;
+      state.quiz = null;
+      state.speaking = null;
+      state.writing = null;
+      state.homeTab = "writing";
       window.SoundFX.pop();
       state.view = state.player.hasNamed ? "home" : "welcome";
       render();
@@ -1901,6 +2469,54 @@
       startChapterQuiz(Number(btn.getAttribute("data-chapter") || 1));
     } else if (action === "start-speaking") {
       startSpeakingChapter(Number(btn.getAttribute("data-chapter") || 1));
+    } else if (action === "start-writing") {
+      startWritingChapter(Number(btn.getAttribute("data-chapter") || 1));
+    } else if (action === "writing-undo") {
+      if (window.BurmeseHandwriting) {
+        window.BurmeseHandwriting.undo();
+        window.SoundFX.pop();
+      }
+    } else if (action === "writing-clear") {
+      if (window.BurmeseHandwriting) window.BurmeseHandwriting.clear();
+      if (state.writing) {
+        state.writing.strokeCount = 0;
+        state.writing.errorMsg = "";
+        state.writing.candidates = [];
+        state.writing.recognizedText = "";
+        state.writing.lastScore = null;
+        window.SoundFX.pop();
+        render();
+      }
+    } else if (action === "writing-check") {
+      checkHandwritingNow();
+    } else if (action === "writing-toggle-ghost") {
+      if (state.writing) {
+        state.writing.showGhost = !state.writing.showGhost;
+        window.SoundFX.pop();
+        render();
+      }
+    } else if (action === "writing-toggle-input") {
+      if (state.writing) {
+        state.writing.inputMode = state.writing.inputMode === "canvas" ? "keyboard" : "canvas";
+        state.writing.errorMsg = "";
+        window.SoundFX.pop();
+        render();
+      }
+    } else if (action === "writing-pick-candidate") {
+      const cand = btn.getAttribute("data-cand") || "";
+      if (cand) checkTypedWriting(cand);
+    } else if (action === "writing-next") {
+      nextWritingWord();
+    } else if (action === "writing-skip") {
+      nextWritingWord("skipped");
+    } else if (action === "speak-writing-result-all") {
+      if (!state.writing) return;
+      window.SoundFX.speakSequence(
+        state.writing.log.map((it) => it.word.mm),
+        0.95,
+        (idx) => { state.speakingSeqIdx = idx; render(); },
+        () => { state.speakingSeqIdx = -1; render(); }
+      );
     } else if (action === "toggle-speak-pron") {
       state.showSpeakingPron = !state.showSpeakingPron;
       window.SoundFX.pop();
