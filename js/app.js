@@ -39,12 +39,41 @@
     return "";
   }
 
+  function persistAuthSession(token) {
+    const val = token || AUTH_TOKEN;
+    try { localStorage.setItem(AUTH_STORAGE_KEY, val); } catch {}
+    try { sessionStorage.setItem(AUTH_STORAGE_KEY, val); } catch {}
+    try {
+      document.cookie = `${AUTH_STORAGE_KEY}=${encodeURIComponent(val)}; max-age=2592000; path=/; SameSite=Lax`;
+    } catch {}
+  }
+
+  function clearAuthSession() {
+    try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch {}
+    try { sessionStorage.removeItem(AUTH_STORAGE_KEY); } catch {}
+    try {
+      document.cookie = `${AUTH_STORAGE_KEY}=; max-age=0; path=/; SameSite=Lax`;
+    } catch {}
+  }
+
   function hasValidAuthSession() {
     try {
-      return localStorage.getItem(AUTH_STORAGE_KEY) === AUTH_TOKEN;
-    } catch {
-      return false;
-    }
+      if (localStorage.getItem(AUTH_STORAGE_KEY) === AUTH_TOKEN) return true;
+    } catch {}
+    try {
+      if (sessionStorage.getItem(AUTH_STORAGE_KEY) === AUTH_TOKEN) {
+        persistAuthSession(AUTH_TOKEN);
+        return true;
+      }
+    } catch {}
+    try {
+      const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${AUTH_STORAGE_KEY}=([^;]+)`));
+      if (m && decodeURIComponent(m[1]) === AUTH_TOKEN) {
+        persistAuthSession(AUTH_TOKEN);
+        return true;
+      }
+    } catch {}
+    return false;
   }
 
   async function verifyAccessPassword(rawInput) {
@@ -926,7 +955,12 @@
 
         <div class="top-actions">
           ${
-            state.isAuthenticated && p.hasNamed
+            state.isAuthenticated && state.view !== "home" && state.view !== "welcome" && state.view !== "auth"
+              ? `<button class="btn btn-sm btn-coral" data-action="go-home" type="button">🏠 ยกเลิก / หน้า HOME</button>`
+              : ""
+          }
+          ${
+            state.isAuthenticated && p.hasNamed && state.view === "home"
               ? `<button class="btn btn-sm btn-sky" data-action="edit-name" type="button">${escapeHtml(p.avatar)} ${escapeHtml(p.name)}</button>`
               : ""
           }
@@ -937,8 +971,8 @@
             ${sfxOn ? "🔊 เสียงเปิด" : "🔇 ปิดเสียง"}
           </button>
           ${
-            state.isAuthenticated
-              ? `<button class="btn btn-sm" data-action="lock-app" type="button" title="ล็อกแอป / ออกจากระบบ">🔒 ออก</button>`
+            state.isAuthenticated && state.view === "home"
+              ? `<button class="btn btn-sm" data-action="lock-app" type="button" title="ล็อกแอปเพื่อให้กรอกรหัสผ่านใหม่">🔐 ล็อกแอป</button>`
               : ""
           }
         </div>
@@ -1376,7 +1410,7 @@
     return `
       <div class="card card-sky">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-          <button type="button" class="btn btn-sm" data-action="go-home">← กลับแผนที่</button>
+          <button type="button" class="btn btn-sm btn-coral" data-action="go-home">🏠 กลับหน้า HOME</button>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm ${isReadingAll ? "btn-coral" : "btn-yellow"}" data-action="${isReadingAll ? "stop-seq" : "speak-study-all"}">
               ${isReadingAll ? "⏹️ หยุดอ่าน" : `🔊 อ่านออกเสียงทั้งบท (${ch.words.length} คำ)`}
@@ -1426,7 +1460,7 @@
       <div class="card">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" data-action="go-home">← แผนที่</button>
+            <button type="button" class="btn btn-sm btn-coral" data-action="go-home">🏠 ยกเลิก / กลับหน้า HOME</button>
             <span class="btn btn-sm btn-lavender" style="cursor:default;">${escapeHtml(qz.title)}</span>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1643,7 +1677,7 @@
       <div class="card card-lavender">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" data-action="go-speaking-home">← แท็บฝึกออกเสียง</button>
+            <button type="button" class="btn btn-sm btn-coral" data-action="go-speaking-home">🏠 ยกเลิก / กลับหน้า HOME</button>
             <span class="btn btn-sm btn-yellow" style="cursor:default;">${sp.icon} ${escapeHtml(sp.title)}</span>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1973,7 +2007,7 @@
       <div class="card card-pink">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" data-action="go-writing-home">← แท็บเขียนตามคำบอก</button>
+            <button type="button" class="btn btn-sm btn-coral" data-action="go-writing-home">🏠 ยกเลิก / กลับหน้า HOME</button>
             <span class="btn btn-sm btn-yellow" style="cursor:default;">${wr.icon} ${escapeHtml(wr.title)}</span>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2316,9 +2350,7 @@
       if (res.ok) {
         state.isAuthenticated = true;
         state.authError = "";
-        try {
-          localStorage.setItem(AUTH_STORAGE_KEY, res.token || AUTH_TOKEN);
-        } catch {}
+        persistAuthSession(res.token || AUTH_TOKEN);
         window.SoundFX.ensureBgm();
         window.SoundFX.correct();
         state.view = state.player.hasNamed ? "home" : "welcome";
@@ -2378,16 +2410,18 @@
       }
       return;
     } else if (action === "lock-app") {
+      if (!window.confirm("ต้องการล็อกแอป (ต้องกรอกรหัสผ่านใหม่เมื่อเข้าอีกครั้ง) ใช่ไหม?")) {
+        return;
+      }
       stopTimer();
       stopSpeakingHelpers();
       window.SoundFX.stopSpeech();
-      try {
-        localStorage.removeItem(AUTH_STORAGE_KEY);
-      } catch {}
+      clearAuthSession();
       state.isAuthenticated = false;
       state.authError = "";
       state.quiz = null;
       state.speaking = null;
+      state.writing = null;
       state.view = "auth";
       window.SoundFX.pop();
       render();
