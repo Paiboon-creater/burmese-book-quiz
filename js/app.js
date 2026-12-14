@@ -1,11 +1,19 @@
 // 🦉 ฝึกคำศัพท์พม่า 24 บท (291 คำตามหนังสือ) — Main Game Engine
 (function () {
   const STORAGE_KEY = "mm_book_quiz_player_v1";
+  const AUTH_STORAGE_KEY = "mm_book_quiz_auth_v1";
+  const AUTH_SALT = "mm_book_quiz_salt_2026:";
+  const AUTH_HASH = "57d8b7a4f27541cff8f102b4ee3ca3a4533031c778305fc2b211d917c3fe5598";
+  const AUTH_TOKEN = AUTH_HASH.slice(0, 16);
   const TIME_LIMIT_MS = 10000;
   const AVATARS = ["🦉", "🐱", "🐼", "🐰", "🦊", "🐥", "🐸", "🐻"];
 
   const state = {
-    view: "welcome", // "welcome" | "home" | "study" | "quiz" | "result" | "speaking" | "speaking-result"
+    view: "auth", // "auth" | "welcome" | "home" | "study" | "quiz" | "result" | "speaking" | "speaking-result"
+    isAuthenticated: false,
+    authError: "",
+    authChecking: false,
+    showAuthPassword: false,
     homeTab: "chapters", // "chapters" | "speaking" | "dictionary" | "mistakes"
     player: null,
     timerEnabled: true,
@@ -18,6 +26,54 @@
     speaking: null,
     welcomeAvatar: "🦉",
   };
+
+  async function sha256HexBrowser(str) {
+    if (window.crypto && window.crypto.subtle) {
+      const data = new TextEncoder().encode(str);
+      const buf = await window.crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    return "";
+  }
+
+  function hasValidAuthSession() {
+    try {
+      return localStorage.getItem(AUTH_STORAGE_KEY) === AUTH_TOKEN;
+    } catch {
+      return false;
+    }
+  }
+
+  async function verifyAccessPassword(rawInput) {
+    const clean = String(rawInput || "").trim();
+    if (!clean) return { ok: false, error: "กรุณากรอกรหัสผ่านก่อนเข้าใช้งาน" };
+
+    const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+    if (isHttp) {
+      try {
+        const res = await fetch("/api/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: clean }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json && json.ok) {
+          return { ok: true, token: json.token || AUTH_TOKEN };
+        }
+        return { ok: false, error: (json && json.error) || "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง" };
+      } catch {
+        // Fallback to local SHA-256 check if offline/static preview
+      }
+    }
+
+    const digest = await sha256HexBrowser(AUTH_SALT + clean);
+    if (digest && digest === AUTH_HASH) {
+      return { ok: true, token: AUTH_TOKEN };
+    }
+    return { ok: false, error: "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง" };
+  }
 
   const SPEAK_PASS_SCORE = 30;
 
@@ -676,7 +732,7 @@
 
         <div class="top-actions">
           ${
-            p.hasNamed
+            state.isAuthenticated && p.hasNamed
               ? `<button class="btn btn-sm btn-sky" data-action="edit-name" type="button">${escapeHtml(p.avatar)} ${escapeHtml(p.name)}</button>`
               : ""
           }
@@ -686,8 +742,69 @@
           <button class="btn btn-sm ${sfxOn ? "btn-yellow" : ""}" data-action="toggle-sfx" type="button">
             ${sfxOn ? "🔊 เสียงเปิด" : "🔇 ปิดเสียง"}
           </button>
+          ${
+            state.isAuthenticated
+              ? `<button class="btn btn-sm" data-action="lock-app" type="button" title="ล็อกแอป / ออกจากระบบ">🔒 ออก</button>`
+              : ""
+          }
         </div>
       </header>
+    `;
+  }
+
+  function renderAuthGate() {
+    return `
+      <section class="card card-lavender" style="max-width:460px; margin:20px auto; text-align:center;">
+        <div>${window.MascotUI.renderMascotSVG(state.authError ? "oops" : "happy")}</div>
+        <div class="speech-bubble">🔐 กรุณาใส่รหัสผ่านเพื่อเข้าสู่บทเรียนพม่า 24 บทครับ 🦉</div>
+        <h1 style="margin:6px 0 6px; font-size:21px; font-weight:900;">เข้าสู่ระบบเรียนคำศัพท์พม่า 24 บท</h1>
+        <p style="margin:0 0 16px; font-size:13px; font-weight:700; color:#334155;">
+          ปลดล็อกครบทุกบท (291 คำ) • เลือกทายศัพท์ ท่องศัพท์ หรือฝึกออกเสียงบทไหนก็ได้ทันที!
+        </p>
+
+        <form id="authForm" style="text-align:left;">
+          <label for="authPasswordInput" style="display:block; font-size:13.5px; font-weight:900; margin-bottom:6px;">
+            🔑 รหัสผ่านเข้าใช้งาน:
+          </label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input
+              id="authPasswordInput"
+              class="input-field"
+              style="flex:1;"
+              type="${state.showAuthPassword ? "text" : "password"}"
+              placeholder="กรอกรหัสผ่านเข้าใช้งาน..."
+              autocomplete="current-password"
+              required
+              ${state.authChecking ? "disabled" : ""}
+            />
+            <button
+              type="button"
+              class="btn btn-sm"
+              data-action="toggle-auth-eye"
+              title="แสดง/ซ่อนรหัสผ่าน"
+            >
+              ${state.showAuthPassword ? "🙈 ซ่อน" : "👁️ ดู"}
+            </button>
+          </div>
+
+          ${
+            state.authError
+              ? `<div class="feedback-banner bad" style="margin-top:10px; padding:10px 12px;">
+                  <div style="font-size:13px; font-weight:900;">❌ ${escapeHtml(state.authError)}</div>
+                </div>`
+              : ""
+          }
+
+          <button
+            type="submit"
+            class="btn btn-lg btn-mint"
+            style="width:100%; margin-top:14px;"
+            ${state.authChecking ? "disabled" : ""}
+          >
+            ${state.authChecking ? "⏳ กำลังตรวจสอบรหัสผ่าน..." : "🔓 ยืนยันรหัสผ่านเข้าสู่เกม"}
+          </button>
+        </form>
+      </section>
     `;
   }
 
@@ -752,19 +869,16 @@
           ${chapters
             .map((ch) => {
               const isPassed = (p.passedChapters || []).includes(ch.chapter);
-              const isUnlocked = ch.chapter <= (p.unlockedChapter || 1);
               const best = Number((p.bestScores || {})[ch.chapter] || 0);
               const total = ch.words.length;
-              const cls = isPassed ? "passed" : isUnlocked ? "current" : "locked";
+              const cls = isPassed ? "passed" : "current";
               const statusTxt = isPassed
                 ? best >= total
                   ? `⭐ เต็ม ${total}/${total}`
                   : `✅ ผ่านแล้ว (${best}/${total})`
-                : isUnlocked
-                ? best > 0
-                  ? `🔓 สูงสุด ${best}/${total}`
-                  : "🔓 พร้อมเล่น"
-                : "🔒 ล็อก (ผ่านบทก่อนหน้า)";
+                : best > 0
+                ? `🔓 สูงสุด ${best}/${total}`
+                : "🔓 เล่นได้เลย";
 
               return `
                 <div class="chapter-card ${cls}">
@@ -776,13 +890,9 @@
                     <button type="button" class="btn btn-sm btn-sky" style="flex:1;" data-action="open-study" data-chapter="${ch.chapter}">
                       📖 ท่องศัพท์
                     </button>
-                    ${
-                      isUnlocked
-                        ? `<button type="button" class="btn btn-sm ${isPassed ? "btn-mint" : "btn-yellow"}" style="flex:1;" data-action="start-quiz" data-chapter="${ch.chapter}">
-                            🎮 ทายศัพท์
-                          </button>`
-                        : `<button type="button" class="btn btn-sm" style="flex:1;" disabled>🔒 ล็อก</button>`
-                    }
+                    <button type="button" class="btn btn-sm ${isPassed ? "btn-mint" : "btn-yellow"}" style="flex:1;" data-action="start-quiz" data-chapter="${ch.chapter}">
+                      🎮 ทายศัพท์
+                    </button>
                   </div>
                 </div>
               `;
@@ -954,7 +1064,7 @@
             <div class="speech-bubble">มิงกะลาบา คุณ${escapeHtml(p.name)}! พร้อมลุยบทที่ ${currentChNo} หรือยัง 🦉</div>
             <h1 style="margin:4px 0 4px; font-size:21px; font-weight:900;">${currentCh.icon} ${escapeHtml(currentCh.title)}</h1>
             <p style="margin:0 0 12px; font-size:13px; font-weight:700; color:#334155;">
-              คลังคำศัพท์ครบ <strong>24 บท (${allWords.length} คำ)</strong> จากหนังสือเรียน • ทำได้ตั้งแต่ <strong>60% ขึ้นไป</strong> ผ่านปลดล็อกบทถัดไปทันที!
+              ปลดล็อกครบทั้ง <strong>24 บท (${allWords.length} คำ)</strong> แล้ว! เลือกเรียน ทายศัพท์ หรือฝึกออกเสียงบทไหนก่อนก็ได้ทันที!
             </p>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-mint" data-action="start-quiz" data-chapter="${currentChNo}">
@@ -973,8 +1083,8 @@
 
       <section class="stats-grid">
         <div class="stat-box bg-yellow">
-          <div class="stat-value">บท ${currentChNo}</div>
-          <div class="stat-label">ปลดล็อก / ${chapters.length}</div>
+          <div class="stat-value">ครบ ${chapters.length}</div>
+          <div class="stat-label">ปลดล็อกทุกบทแล้ว</div>
         </div>
         <div class="stat-box bg-mint">
           <div class="stat-value">${passedCount} บท</div>
@@ -1011,7 +1121,6 @@
 
   function renderStudy() {
     const ch = getChapters().find((c) => c.chapter === state.studyChapterNo) || getChapters()[0];
-    const isUnlocked = ch.chapter <= (state.player.unlockedChapter || 1);
     const isReadingAll = state.speakingSeqIdx >= 0;
 
     return `
@@ -1023,11 +1132,7 @@
               ${isReadingAll ? "⏹️ หยุดอ่าน" : `🔊 อ่านออกเสียงทั้งบท (${ch.words.length} คำ)`}
             </button>
             <button type="button" class="btn btn-sm btn-lavender" data-action="start-speaking" data-chapter="${ch.chapter}">🎙️ ฝึกออกเสียงบทนี้</button>
-            ${
-              isUnlocked
-                ? `<button type="button" class="btn btn-sm btn-mint" data-action="start-quiz" data-chapter="${ch.chapter}">🎮 ทายศัพท์บทนี้</button>`
-                : ""
-            }
+            <button type="button" class="btn btn-sm btn-mint" data-action="start-quiz" data-chapter="${ch.chapter}">🎮 ทายศัพท์บทนี้</button>
           </div>
         </div>
 
@@ -1206,10 +1311,7 @@
     const passMin = getPassThreshold(total);
     const passed = qz.mode === "chapter" && qz.score >= passMin;
     const totalChapters = getChapters().length;
-    const canNext =
-      qz.mode === "chapter" &&
-      qz.chapterNo < totalChapters &&
-      (passed || (state.player.unlockedChapter || 1) > qz.chapterNo);
+    const canNext = qz.mode === "chapter" && qz.chapterNo < totalChapters;
     const isReadingAll = state.speakingSeqIdx >= 0;
 
     const title =
@@ -1218,7 +1320,7 @@
         : qz.score === total
         ? `⭐ สุดยอดเต็ม ${total}/${total}! ผ่านบทที่ ${qz.chapterNo}!`
         : passed
-        ? `🎉 ผ่านบทที่ ${qz.chapterNo} แล้ว! (ปลดล็อกบทที่ ${Math.min(qz.chapterNo + 1, totalChapters)})`
+        ? `🎉 ผ่านบทที่ ${qz.chapterNo} แล้ว! เก่งมาก!`
         : `💪 อีกนิดเดียว! ต้องได้อย่างน้อย ${passMin}/${total} เพื่อผ่านบทนี้`;
 
     return `
@@ -1498,7 +1600,7 @@
     const sum = sp.summary || { passedCount: 0, total: sp.words.length, avgScore: 0, chapterPassed: false };
     const totalChapters = getChapters().length;
     const isReadingAll = state.speakingSeqIdx >= 0;
-    const canQuiz = sp.chapterNo <= (state.player.unlockedChapter || 1);
+    const canQuiz = true;
 
     const title =
       sum.passedCount === sum.total
@@ -1576,7 +1678,8 @@
     const root = document.getElementById("app");
     if (!root) return;
     let body = "";
-    if (state.view === "welcome") body = renderWelcome();
+    if (!state.isAuthenticated || state.view === "auth") body = renderAuthGate();
+    else if (state.view === "welcome") body = renderWelcome();
     else if (state.view === "study") body = renderStudy();
     else if (state.view === "quiz" && state.quiz) body = renderQuiz();
     else if (state.view === "result" && state.quiz) body = renderResult();
@@ -1608,7 +1711,41 @@
     }
   }
 
-  document.addEventListener("submit", (e) => {
+  document.addEventListener("submit", async (e) => {
+    if (e.target && e.target.id === "authForm") {
+      e.preventDefault();
+      if (state.authChecking) return;
+      const inp = document.getElementById("authPasswordInput");
+      const pwd = inp ? inp.value : "";
+      state.authChecking = true;
+      state.authError = "";
+      render();
+
+      const res = await verifyAccessPassword(pwd);
+      state.authChecking = false;
+      if (res.ok) {
+        state.isAuthenticated = true;
+        state.authError = "";
+        try {
+          localStorage.setItem(AUTH_STORAGE_KEY, res.token || AUTH_TOKEN);
+        } catch {}
+        window.SoundFX.ensureBgm();
+        window.SoundFX.correct();
+        state.view = state.player.hasNamed ? "home" : "welcome";
+        render();
+      } else {
+        state.authError = res.error || "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง";
+        window.SoundFX.wrong();
+        render();
+        const nextInp = document.getElementById("authPasswordInput");
+        if (nextInp) {
+          nextInp.value = pwd;
+          nextInp.focus();
+        }
+      }
+      return;
+    }
+
     if (e.target && e.target.id === "welcomeForm") {
       e.preventDefault();
       const inp = document.getElementById("welcomeNameInput");
@@ -1631,6 +1768,38 @@
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
     const action = btn.getAttribute("data-action");
+
+    if (action === "toggle-auth-eye") {
+      const inp = document.getElementById("authPasswordInput");
+      const curVal = inp ? inp.value : "";
+      state.showAuthPassword = !state.showAuthPassword;
+      render();
+      const nextInp = document.getElementById("authPasswordInput");
+      if (nextInp) {
+        nextInp.value = curVal;
+        nextInp.focus();
+      }
+      return;
+    } else if (action === "lock-app") {
+      stopTimer();
+      stopSpeakingHelpers();
+      window.SoundFX.stopSpeech();
+      try {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      } catch {}
+      state.isAuthenticated = false;
+      state.authError = "";
+      state.quiz = null;
+      state.speaking = null;
+      state.view = "auth";
+      window.SoundFX.pop();
+      render();
+      return;
+    }
+
+    if (!state.isAuthenticated && action !== "toggle-sfx" && action !== "toggle-bgm") {
+      return;
+    }
 
     if (action === "go-home") {
       stopTimer();
@@ -1773,7 +1942,12 @@
   window.addEventListener("DOMContentLoaded", () => {
     state.player = loadPlayer();
     state.welcomeAvatar = state.player.avatar || "🦉";
-    state.view = state.player.hasNamed ? "home" : "welcome";
+    state.isAuthenticated = hasValidAuthSession();
+    state.view = !state.isAuthenticated
+      ? "auth"
+      : state.player.hasNamed
+      ? "home"
+      : "welcome";
     render();
   });
 })();
