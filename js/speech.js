@@ -288,8 +288,28 @@
     }
   }
 
+  function isInAppBrowser() {
+    const ua = navigator.userAgent || "";
+    return /Line\/|FBAN|FBAV|FB_IAB|Messenger|Instagram|Telegram|MicroMessenger|Twitter|TikTok|BytedanceWebview|wv\)/i.test(ua);
+  }
+
+  async function requestMicPermission() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return { ok: false, reason: "unsupported" };
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: (err && err.name) || "denied" };
+    }
+  }
+
   global.BurmeseSpeech = {
     isSupported: Boolean(SpeechRec),
+    isInAppBrowser,
+    requestMicPermission,
     isListening: () => isListening,
     isRecordingSelf: () => isRecordingSelf,
     getRecordedUrl: () => recordedAudioUrl,

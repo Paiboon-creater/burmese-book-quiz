@@ -581,16 +581,23 @@
         if (!state.speaking || state.view !== "speaking") return;
         state.speaking.isListening = false;
         state.speaking.interimText = "";
+        const inApp = Boolean(window.BurmeseSpeech && window.BurmeseSpeech.isInAppBrowser());
         if (err === "not-allowed" || err === "service-not-allowed") {
-          state.speaking.errorMsg = "ไม่ได้รับสิทธิ์ไมโครโฟน กรุณากดรูปแม่กุญแจบนแถบเว็บแล้วอนุญาตไมโครโฟนครับ";
+          state.speaking.errorMsg = inApp
+            ? "แอปแชท (LINE / Messenger / Facebook) บล็อกไมโครโฟน กรุณากดปุ่ม 'คัดลอกลิงก์' ด้านล่างแล้วไปเปิดในแอป Chrome หรือกดจุด 3 จุดมุมขวาบนเลือก 'เปิดในเบราว์เซอร์' ครับ"
+            : "ไม่ได้รับสิทธิ์ไมโครโฟน: กรุณาเปิดลิงก์นี้ในแอป Chrome (อย่าเปิดผ่านแชท LINE/Messenger) หรือกดปุ่ม 'ขอสิทธิ์ไมโครโฟน' ด้านล่าง / เปิดสิทธิ์ไมโครโฟนในการตั้งค่าเว็บครับ";
+          state.speaking.isPermError = true;
         } else if (err === "no-speech") {
           state.speaking.errorMsg = "ไม่ได้ยินเสียงพูด ลองกดปุ่มไมค์แล้วพูดให้ดังชัดเจนใกล้ไมโครโฟนอีกครั้งครับ";
+          state.speaking.isPermError = false;
         } else if (err === "network") {
           state.speaking.errorMsg = "เชื่อมต่อระบบตรวจเสียงไม่สำเร็จ กรุณาเช็กอินเทอร์เน็ต หรือใช้โหมดอัดเสียงเทียบเองด้านล่างครับ";
           state.speaking.showSelfRecorder = true;
+          state.speaking.isPermError = false;
         } else {
           state.speaking.errorMsg = "ตรวจเสียงไม่สำเร็จ ลองกดพูดอีกครั้ง หรือใช้ปุ่มอัดเสียงเทียบเองด้านล่างได้ครับ";
           state.speaking.showSelfRecorder = true;
+          state.speaking.isPermError = false;
         }
         render();
       },
@@ -1386,6 +1393,7 @@
     const rating = hasScore ? getSpeakingRating(sp.lastScore) : null;
     const meterCls = !hasScore ? "" : sp.lastScore >= 85 ? "great" : sp.lastScore >= SPEAK_PASS_SCORE ? "ok" : "low";
     const asrSupported = Boolean(window.BurmeseSpeech && window.BurmeseSpeech.isSupported);
+    const inAppBrowser = Boolean(window.BurmeseSpeech && window.BurmeseSpeech.isInAppBrowser());
 
     return `
       <div class="card card-lavender">
@@ -1437,6 +1445,23 @@
 
         <div class="mic-panel">
           ${
+            inAppBrowser
+              ? `
+                <div class="feedback-banner" style="background:#fef9c3; margin-bottom:10px; display:block;">
+                  <div style="font-size:13px; font-weight:900; margin-bottom:6px;">
+                    📱 คุณกำลังเปิดเว็บในแอปแชท (LINE / Messenger / Facebook) ซึ่งไม่อนุญาตให้ใช้ไมโครโฟน
+                  </div>
+                  <div style="font-size:12.5px; font-weight:700; color:#1e293b; margin-bottom:8px;">
+                    วิธีแก้: กดจุด 3 จุดมุมขวาบน ➔ เลือก <strong>"เปิดในเบราว์เซอร์ / Chrome"</strong> หรือกดปุ่มด้านล่างเพื่อคัดลอกลิงก์ไปวางใน Chrome ครับ
+                  </div>
+                  <button type="button" class="btn btn-sm btn-sky" data-action="copy-app-url">
+                    📋 ${sp.copiedUrl ? "คัดลอกลิงก์แล้ว! ไปวางใน Chrome ได้เลย" : "คัดลอกลิงก์ไปเปิดใน Chrome"}
+                  </button>
+                </div>
+              `
+              : ""
+          }
+          ${
             asrSupported
               ? `
                 <button
@@ -1450,8 +1475,8 @@
                       sp.isListening
                         ? "กำลังฟัง... พูดคำภาษาพม่าได้เลย! (กดอีกครั้งเพื่อหยุด)"
                         : sp.passedCurrent
-                        ? "🎙️ พูดอีกครั้งเพื่อทำคะแนนให้สูงขึ้น"
-                        : "🎙️ กดแล้วพูดคำนี้เป็นภาษาพม่า"
+                        ? "พูดอีกครั้งเพื่อทำคะแนนให้สูงขึ้น"
+                        : "กดแล้วพูดคำนี้เป็นภาษาพม่า"
                     }
                   </span>
                 </button>
@@ -1480,7 +1505,25 @@
 
           ${
             sp.errorMsg
-              ? `<div class="feedback-banner bad" style="margin-top:10px;"><div style="font-size:13px; font-weight:800;">⚠️ ${escapeHtml(sp.errorMsg)}</div></div>`
+              ? `
+                <div class="feedback-banner bad" style="margin-top:10px; display:block;">
+                  <div style="font-size:13px; font-weight:800;">⚠️ ${escapeHtml(sp.errorMsg)}</div>
+                  ${
+                    sp.isPermError
+                      ? `
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                          <button type="button" class="btn btn-sm btn-yellow" data-action="request-mic-perm">
+                            🔓 ขอสิทธิ์ไมโครโฟนอีกครั้ง
+                          </button>
+                          <button type="button" class="btn btn-sm btn-sky" data-action="copy-app-url">
+                            📋 ${sp.copiedUrl ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ไปเปิดใน Chrome"}
+                          </button>
+                        </div>
+                      `
+                      : ""
+                  }
+                </div>
+              `
               : ""
           }
 
@@ -1864,6 +1907,34 @@
       render();
     } else if (action === "toggle-mic") {
       toggleSpeakingMic();
+    } else if (action === "request-mic-perm") {
+      if (state.speaking && window.BurmeseSpeech && window.BurmeseSpeech.requestMicPermission) {
+        window.BurmeseSpeech.requestMicPermission().then((res) => {
+          if (!state.speaking) return;
+          if (res.ok) {
+            state.speaking.errorMsg = "";
+            state.speaking.isPermError = false;
+            window.SoundFX.correct();
+            render();
+            toggleSpeakingMic();
+          } else {
+            state.speaking.errorMsg =
+              "ยังเปิดไมโครโฟนไม่ได้ — กรุณากดปุ่ม 'คัดลอกลิงก์' แล้วนำไปวางเปิดในแอป Google Chrome โดยตรง (หรือเปิดสิทธิ์ไมค์ในการตั้งค่าของแอป Chrome บนมือถือ) ครับ";
+            state.speaking.isPermError = true;
+            render();
+          }
+        });
+      }
+    } else if (action === "copy-app-url") {
+      const url = window.location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      if (state.speaking) {
+        state.speaking.copiedUrl = true;
+        window.SoundFX.pop();
+        render();
+      }
     } else if (action === "toggle-self-box") {
       if (state.speaking) {
         state.speaking.showSelfRecorder = !state.speaking.showSelfRecorder;
