@@ -943,6 +943,7 @@
     const p = state.player;
     const sfxOn = window.SoundFX.isEnabled();
     const bgmOn = window.SoundFX.isBgmEnabled();
+    const bgmInfo = window.SoundFX.getBgmTrackInfo ? window.SoundFX.getBgmTrackInfo() : { index: 1, total: 5, name: "" };
     return `
       <header class="top-bar">
         <button class="brand-btn" data-action="go-home" type="button">
@@ -964,9 +965,10 @@
               ? `<button class="btn btn-sm btn-sky" data-action="edit-name" type="button">${escapeHtml(p.avatar)} ${escapeHtml(p.name)}</button>`
               : ""
           }
-          <button class="btn btn-sm ${bgmOn ? "btn-pink" : ""}" data-action="toggle-bgm" type="button">
-            ${bgmOn ? "🎵 เพลงเปิด" : "🎵 ปิดเพลง"}
+          <button class="btn btn-sm ${bgmOn ? "btn-pink" : ""}" data-action="toggle-bgm" type="button" title="${escapeHtml(bgmInfo.name)}">
+            ${bgmOn ? `🎵 เพลง ${bgmInfo.index}/${bgmInfo.total}` : "🎵 ปิดเพลง"}
           </button>
+          ${bgmOn ? `<button class="btn btn-sm btn-sky" data-action="next-bgm" type="button" title="เปลี่ยนเพลงถัดไป (สุ่ม 5 เพลงไม่ซ้ำ)">⏭️</button>` : ""}
           <button class="btn btn-sm ${sfxOn ? "btn-yellow" : ""}" data-action="toggle-sfx" type="button">
             ${sfxOn ? "🔊 เสียงเปิด" : "🔇 ปิดเสียง"}
           </button>
@@ -2428,7 +2430,7 @@
       return;
     }
 
-    if (!state.isAuthenticated && action !== "toggle-sfx" && action !== "toggle-bgm") {
+    if (!state.isAuthenticated && action !== "toggle-sfx" && action !== "toggle-bgm" && action !== "next-bgm") {
       return;
     }
 
@@ -2479,6 +2481,9 @@
       render();
     } else if (action === "toggle-bgm") {
       window.SoundFX.toggleBgm();
+      render();
+    } else if (action === "next-bgm") {
+      if (window.SoundFX.nextBgmTrack) window.SoundFX.nextBgmTrack();
       render();
     } else if (action === "pick-avatar") {
       state.welcomeAvatar = btn.getAttribute("data-avatar") || "🦉";
